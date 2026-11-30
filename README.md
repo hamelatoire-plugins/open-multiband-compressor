@@ -1,0 +1,134 @@
+# Open Multiband Compressor
+
+A three-band compressor in VST3 and CLAP formats (plus Audio Unit on macOS), written in Rust
+with [nice-plug](https://codeberg.org/RustAudio/nice-plug) and egui.
+
+<img src="docs/screenshots/plugin.png" alt="Open Multiband Compressor on a drum loop: the spectrum before and after, with the two crossover handles and each band's filter shape lowered by its gain reduction, input and output meters, and three band strips with solo, mute and bypass, a gain reduction meter and six knobs each" width="760">
+
+- **Three bands** split by **Linkwitz-Riley 24 dB/oct crossovers** that add back up flat (to
+  within 0.1 dB) when nothing is compressing. Drag the crossovers on the spectrum, from 20 Hz
+  to 16 kHz; they stay at least half an octave apart.
+- Per band: **Threshold** from -60 to 0 dB, **Ratio** from 1:1 to **∞:1**, a **soft Knee** up
+  to 24 dB, **Attack** from 0.05 to 250 ms, **Release** from 5 ms to 2.5 s and **Makeup** gain.
+- Per band: **Solo** (hear only the soloed bands), **Mute** (leave the band out) and **Bypass**
+  (no compression).
+- **Input** and **Output** gain, **Mix** of the compressed sound with the dry one for parallel
+  compression, **Stereo link** from 0 % to 100 %, and **Peak** or **RMS** detection.
+- A **spectrum** of the sound before and after, with each band's filter shape moved by its
+  gain reduction and makeup, a **gain reduction meter** per band, and **input and output
+  meters**.
+- No latency. Mono or stereo. Drag the corner to resize the window. Drag a knob up or down to
+  turn it, hold Shift for fine steps, and double-click to reset it.
+
+## How it works
+
+The input gain feeds the crossover ([`src/crossover.rs`](src/crossover.rs)): an LR4 split at
+the lower frequency, another on the upper half at the higher frequency, and an allpass at the
+higher frequency on the low band, so the three bands sum to the input through two allpasses,
+flat in magnitude (ADR 0003). Each band has its own feed-forward compressor, built from Open
+Compressor's blocks in [`src/dynamics/`](src/dynamics): the detector measures the band's level,
+the stereo link blends the channels' levels, the soft-knee curve turns it into a gain reduction
+and the attack and release smooth that before it's applied with the makeup (ADR 0006). Solo,
+mute and bypass pick what is summed (ADR 0005). The dry sound goes through the same allpasses
+as the bands, so the Mix knob blends the two without comb filtering (ADR 0004).
+[`src/multiband.rs`](src/multiband.rs) wires it together. Everything is allocated before
+playback starts, so the audio thread never allocates.
+
+Decisions behind the design, and the alternatives that were turned down, are recorded in
+[`docs/adr/`](docs/adr). Check there before changing how something works. An ADR marked
+`proposed` isn't built on `main` yet.
+
+## Building
+
+```sh
+cargo xtask bundle multiband_compressor --release
+```
+
+This writes `target/bundled/OpenMultibandCompressor.vst3` and `OpenMultibandCompressor.clap`. On Windows, copy them to
+`C:\Program Files\Common Files\VST3` and `C:\Program Files\Common Files\CLAP`, or use the
+installer below.
+
+Every push to `main` and every pull request is built for Windows, Linux and macOS (universal:
+Apple Silicon and Intel) by `.github/workflows/build.yml`. The bundles are attached to each run
+as artifacts. A pull request that only changes the website or documentation (`site/`, `docs/`,
+`.claude/`, `.github/workflows/pages.yml` or any `.md` file) skips the build steps, so its
+required checks pass at once.
+
+The macOS build also has `OpenMultibandCompressor.component`, an Audio Unit for Logic, GarageBand and other
+hosts that only load Audio Units. It's the CLAP wrapped with
+[clap-wrapper](https://github.com/free-audio/clap-wrapper), with the CLAP inside it, so it works
+on its own. To build it on a Mac, run `./au/build.sh` after
+`cargo xtask bundle-universal multiband_compressor --release`. CI checks it with Apple's `auval`.
+
+The macOS builds aren't signed, so macOS blocks them at first. After copying them to
+`~/Library/Audio/Plug-Ins/VST3`, `~/Library/Audio/Plug-Ins/CLAP` and
+`~/Library/Audio/Plug-Ins/Components`, clear the quarantine flag with
+`xattr -dr com.apple.quarantine` on each bundle.
+
+There's also a standalone app:
+
+```sh
+cargo run --release --bin multiband-compressor-standalone -- --input-device ""
+```
+
+An empty `--input-device` lists the available inputs. Pass one of the names to compress it. If
+WASAPI complains about the buffer size, pass `--sample-rate` and `--period-size` to match the
+interface, such as `--sample-rate 44100 --period-size 1024`.
+
+### Installing on Windows with the wizard
+
+Download `open-multiband-compressor-<version>-windows-setup.exe` from the
+[latest release](https://github.com/hamelatoire-plugins/open-multiband-compressor/releases/latest) and run
+it. It asks for administrator rights, then has a checkbox for each format: VST3 goes to
+`C:\Program Files\Common Files\VST3` and CLAP to `C:\Program Files\Common Files\CLAP`. Run it
+again to update. The installer isn't signed, so SmartScreen may warn about it. Choose
+"More info", then "Run anyway".
+
+To build the installer yourself, install [Inno Setup](https://jrsoftware.org/isinfo.php) 6,
+bundle the plugin, then run `installer/windows/build.ps1`:
+
+```powershell
+cargo xtask bundle multiband_compressor --release
+./installer/windows/build.ps1
+```
+
+It writes the installer to `target/installer/`.
+
+## Tests
+
+```sh
+cargo test --lib
+```
+
+The tests check that the bands sum to the allpassed input sample by sample and flat in
+magnitude (within 0.1 dB) at 44.1, 48 and 96 kHz, that each band passes its own range and is
+6 dB down at its crossovers, that the drawn filter shapes match the measured ones, that moving
+the crossovers doesn't click, that neutral settings are flat at every mix and sample rate, that
+a band's compression only affects its own range and its own gain reduction meter, solo, mute
+and bypass, makeup and the global gains, that half mix is coherent with the dry sound, the
+stereo link, that nothing turns into NaN or denormals under abuse, and that processing never
+allocates, plus Open Compressor's tests of the curve, detector and envelope.
+
+## Releases
+
+To publish a [release](https://github.com/hamelatoire-plugins/open-multiband-compressor/releases), add a
+label to the pull request before merging it:
+
+| Label           | Example         |
+| --------------- | --------------- |
+| `release:patch` | 0.1.4 → 0.1.5   |
+| `release:minor` | 0.1.4 → 0.2.0   |
+| `release:major` | 0.1.4 → 1.0.0   |
+
+A merge without one of these labels publishes nothing. The release has the VST3 and CLAP
+bundles for Windows, Linux and macOS attached, the Audio Unit in the macOS zip, and the Windows
+installer. To publish a specific version, push a tag such as `v0.2.0`. See
+[ADR 0008](docs/adr/0008-release-label-on-the-pull-request.md).
+
+After a release, run `/update-website` in Claude Code. The skill in
+`.claude/skills/update-website/` compares the site in `site/` with what the release contains,
+then opens a pull request for whatever is out of date.
+
+## Licence
+
+GPL-3.0-or-later; see `COPYING`.
