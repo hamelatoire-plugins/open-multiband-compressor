@@ -26,7 +26,7 @@ Check changes to the editor in a host or the standalone, since the tests only co
 - **The bands sum flat:** every band must go through the allpasses of the splits it doesn't pass through, and the dry path through all of them. `bands_sum_to_the_allpassed_input` and `neutral_settings_are_flat_at_every_sample_rate` guard this; keep them passing.
 - **Real-time safe `process`:** allocate every buffer in `activate()` or `MultibandCompressor::new`, and only ever `try_lock` the shared spectrum on the audio thread. `assert_process_allocs` fails debug builds that allocate in `process`, and `processing_never_allocates` makes the same check in the tests.
 - **No latency:** the crossovers are IIR, so the plugin reports none. Anything that delays the audio must be reported with `set_latency_samples` and the dry path delayed to match.
-- **Saved identities are permanent:** hosts save the parameter `#[id]`s (each band's get `_1` … `_3` appended), the `DetectionParam` variant `#[id]`s, `CLAP_ID`, `VST3_CLASS_ID`, the AU's manufacturer and subtype codes in `au/CMakeLists.txt` (ADR 0010) and the installer's `AppId` (ADR 0009). Renaming one breaks every saved session or install, so add new ones beside the old ones.
+- **Saved identities are permanent:** hosts save the parameter `#[id]`s (each band's get `_1` … `_3` appended), the `DetectionParam` variant `#[id]`s, `CLAP_ID`, `VST3_CLASS_ID`, the AU's manufacturer and subtype codes in `au/CMakeLists.txt` (ADR 0010), the installer's `AppId` (ADR 0009) and the macOS package identifiers (ADR 0012). Renaming one breaks every saved session or install, so add new ones beside the old ones.
 - **GPL-3.0-or-later:** the project's licence (ADR 0002). A new dependency needs a GPL-compatible licence.
 
 ## Pull requests
