@@ -3,7 +3,7 @@
 A three-band compressor in VST3 and CLAP formats (plus Audio Unit on macOS), written in Rust
 with [nice-plug](https://codeberg.org/RustAudio/nice-plug) and egui.
 
-<img src="docs/screenshots/plugin.png" alt="Open Multiband Compressor on a drum loop: the spectrum before and after, with the two crossover handles and each band's filter shape lowered by its gain reduction, input and output meters, and three band strips with solo, mute and bypass, a gain reduction meter and six knobs each" width="760">
+<img src="docs/screenshots/simple.png" alt="Open Multiband Compressor's simple view: the spectrum with the two crossover handles and each band's filter shape, input and output meters, three band strips with solo, mute and bypass, a gain reduction meter and Threshold, Ratio and Makeup knobs, and Output and Mix, with an orange line naming the advanced controls the preset set" width="760">
 
 - **Three bands** split by **Linkwitz-Riley 24 dB/oct crossovers** that add back up flat (to
   within 0.1 dB) when nothing is compressing. Drag the crossovers on the spectrum, from 20 Hz
@@ -21,6 +21,13 @@ with [nice-plug](https://codeberg.org/RustAudio/nice-plug) and egui.
   Mids, Bass Tightener, Vocal Smoother, Drum Bus Punch and Parallel Squash. Each sets the
   crossovers and every band, through the host so it can be undone; the menu reads Custom once a
   knob moves. The output gain and the solo and mute switches stay as they are.
+- **Simple and advanced views**, picked at the top. The simple view (the default) has the
+  crossovers, each band's Threshold, Ratio, Makeup, solo, mute and bypass, and Output and Mix.
+  The advanced view adds each band's Knee, Attack and Release, and Input, Stereo link and
+  Detection. Hidden controls keep working, and the simple view names any that are changed in an
+  orange line; click it to open the advanced view. The view is saved with the session.
+
+  <img src="docs/screenshots/advanced.png" alt="The advanced view: each band strip has a second row of knobs for Knee, Attack and Release, and the global panel has Input, Output, Mix, Stereo link and Peak or RMS detection" width="760">
 - No latency. Mono or stereo. Drag the corner to resize the window. Drag a knob up or down to
   turn it, hold Shift for fine steps, and double-click to reset it.
 

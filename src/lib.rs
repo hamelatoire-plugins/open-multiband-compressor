@@ -1,6 +1,6 @@
 use nice_plug::prelude::*;
 use nice_plug_egui::EguiEditorState;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub mod crossover;
@@ -245,6 +245,10 @@ fn crossover_param(name: &str, default: f32) -> FloatParam {
 
 #[derive(Params)]
 pub struct MultibandParams {
+    /// Whether the editor shows every control or only the main ones. Saved with the session,
+    /// not a parameter, so hosts don't offer it for automation.
+    #[persist = "advanced_view"]
+    pub advanced_view: Arc<AtomicBool>,
     /// Between the low and mid bands.
     #[id = "xover_low"]
     pub crossover_low: FloatParam,
@@ -270,6 +274,7 @@ impl Default for MultibandParams {
     fn default() -> Self {
         let defaults = Settings::default();
         Self {
+            advanced_view: Arc::new(AtomicBool::new(false)),
             crossover_low: crossover_param("Low/Mid Crossover", defaults.crossovers[0]),
             crossover_high: crossover_param("Mid/High Crossover", defaults.crossovers[1]),
             bands: std::array::from_fn(BandParams::new),
@@ -283,6 +288,27 @@ impl Default for MultibandParams {
 }
 
 impl MultibandParams {
+    /// The names of the controls only the advanced view shows that are away from their
+    /// defaults in any band, so the simple view can say that something it hides is shaping
+    /// the sound.
+    pub fn hidden_changes(&self) -> Vec<&'static str> {
+        fn changed<P: Param>(param: &P) -> bool {
+            param.unmodulated_normalized_value() != param.default_normalized_value()
+        }
+        let any = |f: fn(&BandParams) -> bool| self.bands.iter().any(f);
+        [
+            ("Attack", any(|b| changed(&b.attack))),
+            ("Release", any(|b| changed(&b.release))),
+            ("Knee", any(|b| changed(&b.knee))),
+            ("Detection", changed(&self.detection)),
+            ("Stereo link", changed(&self.link)),
+            ("Input", changed(&self.input)),
+        ]
+        .into_iter()
+        .filter_map(|(name, changed)| changed.then_some(name))
+        .collect()
+    }
+
     /// The crossover frequencies the knobs set, without smoothing.
     pub fn crossovers(&self) -> [f32; SPLITS] {
         crossover::spaced([self.crossover_low.value(), self.crossover_high.value()])
@@ -551,6 +577,31 @@ mod tests {
     fn set_plain<P: Param>(param: &P, plain: P::Plain) {
         // SAFETY: as in `load`.
         unsafe { param.as_ptr()._internal_set_normalized_value(param.preview_normalized(plain)) };
+    }
+
+    #[test]
+    fn simple_view_flags_hidden_controls_that_shape_the_sound() {
+        let params = MultibandParams::default();
+        assert!(params.hidden_changes().is_empty());
+        set_plain(&params.bands[2].release, 500.0);
+        set_plain(&params.input, 3.0);
+        assert_eq!(params.hidden_changes(), ["Release", "Input"]);
+        // Controls the simple view shows don't count.
+        set_plain(&params.bands[0].threshold, -30.0);
+        set_plain(&params.crossover_low, 300.0);
+        set_plain(&params.output, -3.0);
+        assert_eq!(params.hidden_changes().len(), 2);
+    }
+
+    #[test]
+    fn the_view_is_saved_with_the_session() {
+        let params = MultibandParams::default();
+        params.advanced_view.store(true, Ordering::Relaxed);
+        let saved = params.serialize_fields();
+        let loaded = MultibandParams::default();
+        assert!(!loaded.advanced_view.load(Ordering::Relaxed));
+        loaded.deserialize_fields(&saved);
+        assert!(loaded.advanced_view.load(Ordering::Relaxed));
     }
 
     fn reset_smoothers(params: &MultibandParams) {
