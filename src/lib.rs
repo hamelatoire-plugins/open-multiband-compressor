@@ -8,6 +8,7 @@ pub mod display;
 pub mod dynamics;
 mod editor;
 pub mod multiband;
+pub mod presets;
 pub mod spectrum;
 
 use crossover::{BANDS, MAX_FREQ, MIN_FREQ, SPLITS};
@@ -533,5 +534,108 @@ mod tests {
         for id in ["xover_low", "xover_high", "detection", "input", "output", "mix", "link"] {
             assert!(ids.contains(&id.to_owned()), "{id}");
         }
+    }
+
+    /// Sets every parameter a preset sets, the way a host does.
+    fn load(params: &MultibandParams, preset: &presets::Preset) {
+        for (id, ptr, _) in params.param_map() {
+            // SAFETY: the parameters outlive the call, and nothing else reads them meanwhile.
+            unsafe {
+                if let Some(t) = preset.target(&id, ptr) {
+                    ptr._internal_set_normalized_value(t);
+                }
+            }
+        }
+    }
+
+    fn set_plain<P: Param>(param: &P, plain: P::Plain) {
+        // SAFETY: as in `load`.
+        unsafe { param.as_ptr()._internal_set_normalized_value(param.preview_normalized(plain)) };
+    }
+
+    fn reset_smoothers(params: &MultibandParams) {
+        for p in [&params.crossover_low, &params.crossover_high, &params.input, &params.output, &params.mix, &params.link] {
+            p.smoothed.reset(p.value());
+        }
+        for band in &params.bands {
+            for p in [&band.threshold, &band.makeup] {
+                p.smoothed.reset(p.value());
+            }
+        }
+    }
+
+    #[test]
+    fn nan_free_through_every_preset() {
+        for preset in &presets::PRESETS {
+            let params = MultibandParams::default();
+            load(&params, preset);
+            reset_smoothers(&params);
+            let mut compressor = MultibandCompressor::new(48_000.0);
+            let mut deepest = 0.0f32;
+            let mut out = [0.0; 2];
+            // Loud tones in every band, in bursts and near-silences, so every preset compresses
+            // and releases.
+            for i in 0..96_000 {
+                let t = i as f32 / 48_000.0;
+                let burst = if (i / 6_000) % 2 == 0 { 1.0 } else { 0.05 };
+                let x = burst
+                    * [60.0, 400.0, 1_500.0, 8_000.0]
+                        .iter()
+                        .map(|f| 0.3 * (std::f32::consts::TAU * f * t).sin())
+                        .sum::<f32>();
+                compressor.set(&params.next_settings());
+                let frame = compressor.process(&[x, -0.5 * x], &mut out);
+                assert!(out.iter().all(|v| v.is_finite()), "{}: {out:?} at {i}", preset.name);
+                for r in frame.gain_reduction_db {
+                    deepest = deepest.min(r);
+                }
+            }
+            assert!(deepest < -1.0, "{} never compresses: {deepest} dB", preset.name);
+        }
+    }
+
+    #[test]
+    fn presets_name_real_parameters_in_range() {
+        let params = MultibandParams::default();
+        let map = params.param_map();
+        let names: Vec<_> = presets::PRESETS.iter().map(|p| p.name).collect();
+        let unique: std::collections::BTreeSet<_> = names.iter().collect();
+        assert_eq!(names.len(), unique.len(), "{names:?}");
+        for id in presets::KEPT {
+            assert!(map.iter().any(|(i, _, _)| i == id), "kept {id} isn't a parameter");
+        }
+        for preset in &presets::PRESETS {
+            for &(id, plain) in preset.values {
+                assert!(!presets::KEPT.contains(&id), "{}: sets kept {id}", preset.name);
+                let (_, ptr, _) = map
+                    .iter()
+                    .find(|(i, _, _)| i == id)
+                    .unwrap_or_else(|| panic!("{}: no parameter {id}", preset.name));
+                let back = unsafe { ptr.preview_plain(ptr.preview_normalized(plain)) };
+                assert!((back - plain).abs() <= plain.abs() * 1e-3 + 1e-3, "{}: {id} = {plain} comes back as {back}", preset.name);
+            }
+            // The crossovers are already spaced, so the knobs show where the bands really split.
+            let set = |id: &str| preset.values.iter().find(|(i, _)| *i == id).map(|&(_, v)| v);
+            if let (Some(low), Some(high)) = (set("xover_low"), set("xover_high")) {
+                assert_eq!(crossover::spaced([low, high]), [low, high], "{}", preset.name);
+            }
+        }
+    }
+
+    #[test]
+    fn an_applied_preset_is_recognised_until_a_knob_moves() {
+        let params = MultibandParams::default();
+        assert!(presets::current(&params).is_none());
+        for preset in &presets::PRESETS {
+            load(&params, preset);
+            assert_eq!(presets::current(&params).map(|p| p.name), Some(preset.name));
+            // The kept controls don't count.
+            set_plain(&params.output, -6.0);
+            set_plain(&params.bands[1].solo, true);
+            set_plain(&params.bands[2].mute, true);
+            assert_eq!(presets::current(&params).map(|p| p.name), Some(preset.name));
+        }
+        set_plain(&params.bands[1].threshold, -33.3);
+        assert!(presets::current(&params).is_none());
     }
 }

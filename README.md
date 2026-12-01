@@ -17,6 +17,10 @@ with [nice-plug](https://codeberg.org/RustAudio/nice-plug) and egui.
 - A **spectrum** of the sound before and after, with each band's filter shape moved by its
   gain reduction and makeup, a **gain reduction meter** per band, and **input and output
   meters**.
+- **Factory presets** in the PRESET menu: Gentle Master Glue, Broadcast Loudness, De-Mud Low
+  Mids, Bass Tightener, Vocal Smoother, Drum Bus Punch and Parallel Squash. Each sets the
+  crossovers and every band, through the host so it can be undone; the menu reads Custom once a
+  knob moves. The output gain and the solo and mute switches stay as they are.
 - No latency. Mono or stereo. Drag the corner to resize the window. Drag a knob up or down to
   turn it, hold Shift for fine steps, and double-click to reset it.
 
@@ -106,8 +110,9 @@ magnitude (within 0.1 dB) at 44.1, 48 and 96 kHz, that each band passes its own 
 the crossovers doesn't click, that neutral settings are flat at every mix and sample rate, that
 a band's compression only affects its own range and its own gain reduction meter, solo, mute
 and bypass, makeup and the global gains, that half mix is coherent with the dry sound, the
-stereo link, that nothing turns into NaN or denormals under abuse, and that processing never
-allocates, plus Open Compressor's tests of the curve, detector and envelope.
+stereo link, that nothing turns into NaN or denormals under abuse, that processing never
+allocates, that every preset names real parameters in range, compresses without NaNs and is
+recognised until a knob moves, plus Open Compressor's tests of the curve, detector and envelope.
 
 ## Releases
 

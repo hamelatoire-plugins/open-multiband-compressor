@@ -5,7 +5,7 @@ A three-band compressor plugin (VST3 and CLAP, plus an Audio Unit on macOS) in R
 ## Commands
 
 ```sh
-cargo test --lib                                     # crossover sum, per-band compression, solo/mute/bypass, mix, blocks
+cargo test --lib                                     # crossover sum, per-band compression, solo/mute/bypass, mix, presets, blocks
 cargo xtask bundle multiband_compressor --release    # target/bundled/<name>.vst3 and .clap
 cargo run --release --bin multiband-compressor-standalone -- --input-device ""
 ```
@@ -18,6 +18,7 @@ Check changes to the editor in a host or the standalone, since the tests only co
 - `src/multiband.rs`: the bands' compressors, solo/mute/bypass (ADR 0005), mix, link and the global gains.
 - `src/dynamics/`: Open Compressor's blocks, copied (ADR 0006): `detector.rs`, `gain_computer.rs`, `envelope.rs`. Keep them in step with Open Compressor's.
 - `src/lib.rs`: parameters, the audio path and what the editor reads. `src/editor.rs`: the spectrum with the crossover handles, the band strips and the meters.
+- `src/presets.rs`: the factory presets and the parameters they keep (ADR 0011). A new parameter goes back to its default whenever a preset is applied: give it a value in the presets that need one, or add it to `KEPT`.
 - `src/spectrum.rs`, `src/display.rs`: taken from Open Parametric EQ (and before that Open Spectrum Analyzer).
 
 ## Rules the code depends on

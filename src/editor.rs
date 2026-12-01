@@ -2,6 +2,7 @@
 use crate::crossover::{self, BANDS, MIN_RATIO, SPLITS};
 use crate::display::{self, Smoother};
 use crate::dynamics::FLOOR_DB;
+use crate::presets::{current, PRESETS};
 use crate::{hz_to_string, BandParams, DetectionParam, MultibandParams, Shared, BAND_NAMES};
 use egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2};
 use nice_plug::{context::gui::GuiContext, editor::dpi::LogicalSize, prelude::*};
@@ -181,6 +182,8 @@ impl NiceEguiApp for MultibandEditor {
                 egui::Frame::default().inner_margin(10.0).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("OPEN MULTIBAND COMPRESSOR").size(17.0).strong().color(Color32::from_gray(225)));
+                        ui.add_space(20.0);
+                        preset_menu(ui, gui, params);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(RichText::new("no latency").color(LABEL))
                                 .on_hover_text("The crossovers are minimum-phase filters, so nothing is delayed");
@@ -213,6 +216,25 @@ impl NiceEguiApp for MultibandEditor {
                 });
             });
     }
+}
+
+/// The factory presets (ADR 0011): the matching preset's name, or "Custom" once a knob moves.
+fn preset_menu(ui: &mut egui::Ui, gui: &GuiContext, params: &MultibandParams) {
+    ui.label(RichText::new("PRESET").color(LABEL));
+    let selected = current(params);
+    egui::ComboBox::from_id_salt("preset")
+        .width(170.0)
+        .selected_text(selected.map_or("Custom", |p| p.name))
+        .show_ui(ui, |ui| {
+            for preset in &PRESETS {
+                let is = selected.is_some_and(|p| p.name == preset.name);
+                if ui.selectable_label(is, preset.name).on_hover_text(preset.description).clicked() {
+                    preset.apply(params, gui);
+                }
+            }
+        })
+        .response
+        .on_hover_text(selected.map_or("Your own settings. Pick a preset to start from", |p| p.description));
 }
 
 fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
