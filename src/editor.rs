@@ -174,6 +174,7 @@ impl NiceEguiApp for MultibandEditor {
         self.meters.update(shared);
         let meters = &self.meters;
         let spectrum = &mut self.spectrum;
+        let advanced = params.advanced_view.load(Ordering::Relaxed);
         ui.ctx().request_repaint();
 
         ResizableWindow::new("resize")
@@ -182,6 +183,8 @@ impl NiceEguiApp for MultibandEditor {
                 egui::Frame::default().inner_margin(10.0).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("OPEN MULTIBAND COMPRESSOR").size(17.0).strong().color(Color32::from_gray(225)));
+                        ui.add_space(20.0);
+                        view_switch(ui, params);
                         ui.add_space(20.0);
                         preset_menu(ui, gui, params);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -196,7 +199,8 @@ impl NiceEguiApp for MultibandEditor {
                     let gap = 10.0;
                     let side = Rect::from_min_max(Pos2::new(full.right() - 230.0, full.top()), full.max);
                     let main = Rect::from_min_max(full.min, Pos2::new(side.left() - gap, full.bottom()));
-                    let strips_height = 300.0;
+                    // The simple view has one row of knobs per band, so the spectrum gets the rest.
+                    let strips_height = if advanced { 300.0 } else { 190.0 };
                     let graph = Rect::from_min_max(main.min, Pos2::new(main.right(), main.bottom() - strips_height - gap));
                     let strips = Rect::from_min_max(Pos2::new(main.left(), graph.bottom() + gap), main.max);
                     let meters_rect = Rect::from_min_max(side.min, Pos2::new(side.right(), graph.bottom()));
@@ -204,17 +208,30 @@ impl NiceEguiApp for MultibandEditor {
 
                     spectrum_view(ui, setter, graph, params, shared, meters, spectrum);
                     level_meters(ui, meters_rect, meters, shared);
-                    global_controls(ui, setter, globals, params);
+                    global_controls(ui, setter, globals, params, advanced);
                     let width = (strips.width() - 2.0 * gap) / BANDS as f32;
                     for i in 0..BANDS {
                         let rect = Rect::from_min_size(
                             Pos2::new(strips.left() + i as f32 * (width + gap), strips.top()),
                             Vec2::new(width, strips.height()),
                         );
-                        band_strip(ui, setter, rect, params, i, meters.reduction[i]);
+                        band_strip(ui, setter, rect, params, i, meters.reduction[i], advanced);
                     }
                 });
             });
+    }
+}
+
+/// SIMPLE or ADVANCED (ADR 0013). Only changes what's drawn: hidden controls keep working.
+fn view_switch(ui: &mut egui::Ui, params: &MultibandParams) {
+    let advanced = params.advanced_view.load(Ordering::Relaxed);
+    for (text, value, hover) in [
+        ("SIMPLE", false, "The main controls only. The hidden ones keep working as set"),
+        ("ADVANCED", true, "Every control: each band's knee, attack and release, input, stereo link and detection"),
+    ] {
+        if ui.add_sized([84.0, 22.0], egui::Button::selectable(advanced == value, text)).on_hover_text(hover).clicked() {
+            params.advanced_view.store(value, Ordering::Relaxed);
+        }
     }
 }
 
@@ -461,15 +478,14 @@ fn level_meters(ui: &mut egui::Ui, rect: Rect, meters: &Meters, shared: &Shared)
     }
 }
 
-fn global_controls(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: &MultibandParams) {
+fn global_controls(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: &MultibandParams, advanced: bool) {
     ui.painter().rect_filled(rect, 6.0, PANEL);
     ui.painter().text(rect.left_top() + Vec2::new(12.0, 8.0), Align2::LEFT_TOP, "GLOBAL", FontId::proportional(12.0), LABEL);
-    let knobs: [(&FloatParam, &str, &str); 4] = [
-        (&params.input, "INPUT", "Gain before the crossover, to drive the bands harder or softer"),
-        (&params.output, "OUTPUT", "Gain after everything else"),
-        (&params.mix, "MIX", "The compressed sound against the dry one, for parallel compression. The dry sound gets the crossover's phase shift, so the two blend without comb filtering"),
-        (&params.link, "STEREO LINK", "At 100 % both channels get the same gain reduction in each band, so the stereo image holds still"),
-    ];
+    let input = (&params.input, "INPUT", "Gain before the crossover, to drive the bands harder or softer");
+    let output = (&params.output, "OUTPUT", "Gain after everything else");
+    let mix = (&params.mix, "MIX", "The compressed sound against the dry one, for parallel compression. The dry sound gets the crossover's phase shift, so the two blend without comb filtering");
+    let link = (&params.link, "STEREO LINK", "At 100 % both channels get the same gain reduction in each band, so the stereo image holds still");
+    let knobs: Vec<(&FloatParam, &str, &str)> = if advanced { vec![input, output, mix, link] } else { vec![output, mix] };
     let cell = Vec2::new(rect.width() / 2.0, 92.0);
     for (i, (param, label, hover)) in knobs.into_iter().enumerate() {
         let area = Rect::from_min_size(
@@ -477,6 +493,10 @@ fn global_controls(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: 
             cell,
         );
         knob(ui, setter, param, label, hover, true, area, ACCENT);
+    }
+    if !advanced {
+        hidden_changes_note(ui, Rect::from_min_max(Pos2::new(rect.left() + 12.0, rect.top() + 126.0), rect.max - Vec2::new(12.0, 6.0)), params);
+        return;
     }
     let row = Rect::from_min_max(Pos2::new(rect.left() + 12.0, rect.bottom() - 36.0), rect.max - Vec2::new(12.0, 8.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row));
@@ -494,8 +514,25 @@ fn global_controls(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: 
     });
 }
 
-/// One band: its solo, mute and bypass, its gain reduction meter and six knobs.
-fn band_strip(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: &MultibandParams, index: usize, reduction: f32) {
+/// In the simple view, names the hidden controls that are away from their defaults and still
+/// shape the sound. Clicking it opens the advanced view.
+fn hidden_changes_note(ui: &mut egui::Ui, rect: Rect, params: &MultibandParams) {
+    let hidden = params.hidden_changes();
+    if hidden.is_empty() {
+        return;
+    }
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    let text = format!("Also set in Advanced: {}", hidden.join(", "));
+    let label = egui::Label::new(RichText::new(text).size(11.0).color(REDUCTION)).wrap().sense(Sense::click());
+    if child.add(label).on_hover_text("These controls are hidden here but still shape the sound. Click to show them").clicked() {
+        params.advanced_view.store(true, Ordering::Relaxed);
+    }
+}
+
+/// One band: its solo, mute and bypass, its gain reduction meter and its knobs: threshold, ratio
+/// and makeup, plus knee, attack and release in the advanced view.
+#[allow(clippy::too_many_arguments)]
+fn band_strip(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: &MultibandParams, index: usize, reduction: f32, advanced: bool) {
     let band: &BandParams = &params.bands[index];
     let color = BAND_COLORS[index];
     let painter = ui.painter().clone();
@@ -545,16 +582,24 @@ fn band_strip(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: &Mult
     painter.text(Pos2::new(meter.center().x, meter.top() - 4.0), Align2::CENTER_BOTTOM, "GR", FontId::proportional(10.0), LABEL);
 
     let enabled = !band.bypass.value();
-    let knobs: [(&FloatParam, &str, &str); 6] = [
-        (&band.threshold, "THRESHOLD", "The level where this band starts compressing"),
-        (&band.ratio, "RATIO", "How much this band's level over the threshold is turned down. ∞:1 holds it at the threshold"),
-        (&band.knee, "KNEE", "How gradually compression starts around the threshold. 0 dB is a hard knee"),
-        (&band.attack, "ATTACK", "How fast the gain reduction starts"),
-        (&band.release, "RELEASE", "How fast the gain reduction lets go"),
-        (&band.makeup, "MAKEUP", "Gain after this band's compression"),
-    ];
+    let threshold = (&band.threshold, "THRESHOLD", "The level where this band starts compressing");
+    let ratio = (&band.ratio, "RATIO", "How much this band's level over the threshold is turned down. ∞:1 holds it at the threshold");
+    let makeup = (&band.makeup, "MAKEUP", "Gain after this band's compression");
+    let knobs: Vec<(&FloatParam, &str, &str)> = if advanced {
+        vec![
+            threshold,
+            ratio,
+            (&band.knee, "KNEE", "How gradually compression starts around the threshold. 0 dB is a hard knee"),
+            (&band.attack, "ATTACK", "How fast the gain reduction starts"),
+            (&band.release, "RELEASE", "How fast the gain reduction lets go"),
+            makeup,
+        ]
+    } else {
+        vec![threshold, ratio, makeup]
+    };
     let area = Rect::from_min_max(Pos2::new(meter.right() + 8.0, rect.top() + 54.0), rect.max - Vec2::new(4.0, 6.0));
-    let cell = Vec2::new(area.width() / 3.0, area.height() / 2.0);
+    let rows = knobs.len().div_ceil(3);
+    let cell = Vec2::new(area.width() / 3.0, area.height() / rows as f32);
     for (i, (param, label, hover)) in knobs.into_iter().enumerate() {
         let cell_rect = Rect::from_min_size(
             Pos2::new(area.left() + cell.x * (i % 3) as f32, area.top() + cell.y * (i / 3) as f32),
