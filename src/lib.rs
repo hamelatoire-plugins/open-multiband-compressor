@@ -1,7 +1,7 @@
 use nice_plug::prelude::*;
 use nice_plug_egui::EguiEditorState;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 pub mod crossover;
 pub mod display;
@@ -10,6 +10,7 @@ mod editor;
 pub mod multiband;
 pub mod presets;
 pub mod spectrum;
+pub mod user_presets;
 
 use crossover::{BANDS, MAX_FREQ, MIN_FREQ, SPLITS};
 use dynamics::detector::Detection;
@@ -268,6 +269,9 @@ pub struct MultibandParams {
     pub mix: FloatParam,
     #[id = "link"]
     pub link: FloatParam,
+    /// The user preset last applied from the menu (ADR 0016), kept with the session.
+    #[persist = "user-preset"]
+    pub user_preset: Arc<RwLock<String>>,
 }
 
 impl Default for MultibandParams {
@@ -283,6 +287,7 @@ impl Default for MultibandParams {
             output: decibels("Output Gain", 0.0, -24.0, 24.0),
             mix: percent("Mix", 1.0),
             link: percent("Stereo Link", 1.0),
+            user_preset: Arc::new(RwLock::new(String::new())),
         }
     }
 }

@@ -21,6 +21,13 @@ with [nice-plug](https://codeberg.org/RustAudio/nice-plug) and egui.
   Mids, Bass Tightener, Vocal Smoother, Drum Bus Punch and Parallel Squash. Each sets the
   crossovers and every band, through the host so it can be undone; the menu reads Custom once a
   knob moves. The output gain and the solo and mute switches stay as they are.
+- **User presets**: **Save** the current settings under a name, pick them from the same menu
+  under the factory presets, and **Delete** them. Each is a JSON file you can back up or
+  share, in `Documents\Hamelatoire\Open Multiband Compressor\Presets` on Windows,
+  `~/Documents/Hamelatoire/Open Multiband Compressor/Presets` on Linux and
+  `~/Library/Audio/Presets/Hamelatoire/Open Multiband Compressor/Presets` on macOS; **Folder**
+  opens it. The menu remembers the preset with the project. See
+  [ADR 0014](docs/adr/0014-user-presets.md).
 - **Simple and advanced views**, picked at the top. The simple view (the default) has the
   crossovers, each band's Threshold, Ratio, Makeup, solo, mute and bypass, and Output and Mix.
   The advanced view adds each band's Knee, Attack and Release, and Input, Stereo link and
@@ -149,7 +156,9 @@ a band's compression only affects its own range and its own gain reduction meter
 and bypass, makeup and the global gains, that half mix is coherent with the dry sound, the
 stereo link, that nothing turns into NaN or denormals under abuse, that processing never
 allocates, that every preset names real parameters in range, compresses without NaNs and is
-recognised until a knob moves, plus Open Compressor's tests of the curve, detector and envelope.
+recognised until a knob moves, that user presets round-trip through their files, survive unknown
+and missing parameters, skip bad files and get safe file names, plus Open Compressor's tests of
+the curve, detector and envelope.
 
 ## Releases
 

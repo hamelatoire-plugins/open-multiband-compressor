@@ -2,8 +2,9 @@
 use crate::crossover::{self, BANDS, MIN_RATIO, SPLITS};
 use crate::display::{self, Smoother};
 use crate::dynamics::FLOOR_DB;
-use crate::presets::{current, PRESETS};
-use crate::{hz_to_string, BandParams, DetectionParam, MultibandParams, Shared, BAND_NAMES};
+use crate::presets::{current, KEPT, PRESETS};
+use crate::user_presets::{Factory, PresetMenu};
+use crate::{hz_to_string, BandParams, DetectionParam, MultibandParams, OpenMultibandCompressor, Shared, BAND_NAMES};
 use egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2};
 use nice_plug::{context::gui::GuiContext, editor::dpi::LogicalSize, prelude::*};
 use nice_plug_egui::{
@@ -68,7 +69,14 @@ pub fn create(
         editor_state,
         RepaintNotifier::new(),
         EguiNiceSettings::new().with_resize_hint(ResizeHint::resizable().with_min_logical_size(MIN_SIZE)),
-        MultibandEditor { params, shared, gui: None, meters: Meters::default(), spectrum: SpectrumView::default() },
+        MultibandEditor {
+            presets: PresetMenu::new(OpenMultibandCompressor::NAME, OpenMultibandCompressor::CLAP_ID, &KEPT, params.user_preset.clone()),
+            params,
+            shared,
+            gui: None,
+            meters: Meters::default(),
+            spectrum: SpectrumView::default(),
+        },
     )
 }
 
@@ -143,6 +151,8 @@ pub struct MultibandEditor {
     gui: Option<GuiContext>,
     meters: Meters,
     spectrum: SpectrumView,
+    /// The preset menu, with the user presets (ADR 0016).
+    presets: PresetMenu,
 }
 
 impl NiceEguiApp for MultibandEditor {
@@ -158,6 +168,7 @@ impl NiceEguiApp for MultibandEditor {
         style.visuals.selection.bg_fill = ACCENT.gamma_multiply(0.6);
         ctx.set_global_style(style);
         self.gui = Some(gui);
+        self.presets.refresh();
         Ok(())
     }
 
@@ -186,7 +197,7 @@ impl NiceEguiApp for MultibandEditor {
                         ui.add_space(20.0);
                         view_switch(ui, params);
                         ui.add_space(20.0);
-                        preset_menu(ui, gui, params);
+                        preset_menu(ui, gui, params, &mut self.presets);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(RichText::new("no latency").color(LABEL))
                                 .on_hover_text("The crossovers are minimum-phase filters, so nothing is delayed");
@@ -235,23 +246,16 @@ fn view_switch(ui: &mut egui::Ui, params: &MultibandParams) {
     }
 }
 
-/// The factory presets (ADR 0011): the matching preset's name, or "Custom" once a knob moves.
-fn preset_menu(ui: &mut egui::Ui, gui: &GuiContext, params: &MultibandParams) {
+/// The preset menu (ADR 0011, ADR 0016): the user presets, then the factory presets. Its name
+/// shows the matching preset, or "Custom" once a knob moves. A factory preset is applied through
+/// the host like any knob move.
+fn preset_menu(ui: &mut egui::Ui, gui: &GuiContext, params: &MultibandParams, presets: &mut PresetMenu) {
     ui.label(RichText::new("PRESET").color(LABEL));
-    let selected = current(params);
-    egui::ComboBox::from_id_salt("preset")
-        .width(170.0)
-        .selected_text(selected.map_or("Custom", |p| p.name))
-        .show_ui(ui, |ui| {
-            for preset in &PRESETS {
-                let is = selected.is_some_and(|p| p.name == preset.name);
-                if ui.selectable_label(is, preset.name).on_hover_text(preset.description).clicked() {
-                    preset.apply(params, gui);
-                }
-            }
-        })
-        .response
-        .on_hover_text(selected.map_or("Your own settings. Pick a preset to start from", |p| p.description));
+    let factory: Vec<Factory> = PRESETS.iter().map(|p| Factory { name: p.name, description: p.description }).collect();
+    let selected = current(params).and_then(|c| PRESETS.iter().position(|p| p.name == c.name));
+    if let Some(preset) = presets.ui(ui, params, gui, &factory, selected).and_then(|i| PRESETS.get(i)) {
+        preset.apply(params, gui);
+    }
 }
 
 fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {

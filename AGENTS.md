@@ -19,6 +19,7 @@ Check changes to the editor in a host or the standalone, since the tests only co
 - `src/dynamics/`: Open Compressor's blocks, copied (ADR 0006): `detector.rs`, `gain_computer.rs`, `envelope.rs`. Keep them in step with Open Compressor's.
 - `src/lib.rs`: parameters, the audio path and what the editor reads. `src/editor.rs`: the spectrum with the crossover handles, the band strips and the meters.
 - `src/presets.rs`: the factory presets and the parameters they keep (ADR 0011). A new parameter goes back to its default whenever a preset is applied: give it a value in the presets that need one, or add it to `KEPT`.
+- `src/user_presets.rs`: user presets as JSON files (ADR 0014, from Open Lo-fi's ADR 0016). Copied unchanged from Open Lo-fi: fix it there and copy it here. The `user-preset` field in `src/lib.rs` is the menu's saved selection.
 - `src/spectrum.rs`, `src/display.rs`: taken from Open Parametric EQ (and before that Open Spectrum Analyzer).
 
 ## Rules the code depends on
