@@ -21,13 +21,14 @@ Check changes to the editor in a host or the standalone, since the tests only co
 - `src/presets.rs`: the factory presets and the parameters they keep (ADR 0011). A new parameter goes back to its default whenever a preset is applied: give it a value in the presets that need one, or add it to `KEPT`.
 - `src/user_presets.rs`: user presets as JSON files (ADR 0014, from Open Lo-fi's ADR 0016). Copied unchanged from Open Lo-fi: fix it there and copy it here. The `user-preset` field in `src/lib.rs` is the menu's saved selection.
 - `src/spectrum.rs`, `src/display.rs`: taken from Open Parametric EQ (and before that Open Spectrum Analyzer).
+- `installer/`: the Windows installer (`windows/`, ADR 0009), the macOS package (`macos/`, ADR 0012) and the Linux packages (`linux/build.sh`: .deb, .rpm and Arch, system-wide, ADR 0015).
 
 ## Rules the code depends on
 
 - **The bands sum flat:** every band must go through the allpasses of the splits it doesn't pass through, and the dry path through all of them. `bands_sum_to_the_allpassed_input` and `neutral_settings_are_flat_at_every_sample_rate` guard this; keep them passing.
 - **Real-time safe `process`:** allocate every buffer in `activate()` or `MultibandCompressor::new`, and only ever `try_lock` the shared spectrum on the audio thread. `assert_process_allocs` fails debug builds that allocate in `process`, and `processing_never_allocates` makes the same check in the tests.
 - **No latency:** the crossovers are IIR, so the plugin reports none. Anything that delays the audio must be reported with `set_latency_samples` and the dry path delayed to match.
-- **Saved identities are permanent:** hosts save the parameter `#[id]`s (each band's get `_1` … `_3` appended), the `DetectionParam` variant `#[id]`s, `CLAP_ID`, `VST3_CLASS_ID`, the AU's manufacturer and subtype codes in `au/CMakeLists.txt` (ADR 0010), the installer's `AppId` (ADR 0009) and the macOS package identifiers (ADR 0012). Renaming one breaks every saved session or install, so add new ones beside the old ones.
+- **Saved identities are permanent:** hosts save the parameter `#[id]`s (each band's get `_1` … `_3` appended), the `DetectionParam` variant `#[id]`s, `CLAP_ID`, `VST3_CLASS_ID`, the AU's manufacturer and subtype codes in `au/CMakeLists.txt` (ADR 0010), the installer's `AppId` (ADR 0009) and the macOS package identifiers (ADR 0012) and the Linux package names (ADR 0015). Renaming one breaks every saved session or install, so add new ones beside the old ones.
 - **GPL-3.0-or-later:** the project's licence (ADR 0002). A new dependency needs a GPL-compatible licence.
 
 ## Pull requests
